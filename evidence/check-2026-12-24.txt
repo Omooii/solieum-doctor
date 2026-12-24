@@ -1,0 +1,33 @@
+solieum-doctor — Solieum testnet delta (chain 6666)
+
+✓ Wallet RPC getHealth
+    "ok" in 12635 ms
+✓ Chain solieum-testnet-delta (id 6666)
+    slot 1143, blocks 1144, flat fee 5000 lamports, block time 100 ms
+✓ Sequencer matches genesis
+    B917Jg6thX2DfbGWraqMHc6ntJiiuFhgRre5GBeq9dLT
+✓ Settling to Solana devnet
+    mode rpc, verifiable true, program GvJQukBfRcBfssPRewj8VrfJCPMFEpTzZabgJ5taeiGm
+✓ Finality heads
+    confirmed head 1143, finalized head 1129 (14 blocks inside the 2d 0h challenge window)
+✓ Unfinalized roots vs cap
+    14 / 2700 (1%) — at the cap the program refuses new roots
+✓ Node alarms
+    none raised
+✓ Open disputes
+    0 open, enforceable true
+✓ Settlement payer runway
+    7.45651516 SOL, ~3898 blocks
+✓ DA poster is payer
+    true
+✓ Next finalization
+    root 1130 finalizable in 119821 s (about 33 h)
+✓ Faucet
+    drip 0.1 SOL/address/day, budget left today 1.499975 SOL
+✓ Explorer
+    HTTP 200 in 8351 ms
+✓ Latest blockhash
+    BYxS6FAShjdDHATBYp6YdyAKQEBTFBUKyHW8b2deJWWw (last valid height 1293)
+
+Verdict: PASS  (14 pass, 0 warn, 0 fail)
+Reminder: processed != final. Only 'finalized' (48h challenge window passed) is Solana's word.
