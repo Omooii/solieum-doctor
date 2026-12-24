@@ -116,14 +116,26 @@ solieum-doctor — Solieum testnet delta (chain 6666)
 Verdict: PASS  (14 pass, 0 warn, 0 fail)
 ```
 
-And for a real transaction in block 1143:
+And for a real transaction in block 1143 (full output:
+[evidence/sig-2026-12-24.txt](evidence/sig-2026-12-24.txt), re-verified live
+24 Dec 2026; explorer link returns HTTP 200):
+
+```bash
+node solieum-doctor.mjs sig 4jpMByrabHjeTb38LyLYfwFxiuA4RBCStsjWESE5ikYiQkepRjfAb32DZppBp899Hr5mwCtSVYAmZdzKtS3REHYu
+```
 
 ```
-$ solieum-doctor sig 4jpMByra…
+Signature 4jpMByrabHjeTb38LyLYfwFxiuA4RBCStsjWESE5ikYiQkepRjfAb32DZppBp899Hr5mwCtSVYAmZdzKtS3REHYu
   L2 block 1143 · confirmed head 1143 · finalized head 1129
   Stage: CONFIRMED — verdict CAUTION, safe to credit: NO
-  Root committed on Solana but still challengeable.
+  Root committed on Solana but still challengeable. Do not release irreversible value yet.
+  Explorer: https://explorer.testnet.solieum.com/tx/4jpMByrabHjeTb38LyLYfwFxiuA4RBCStsjWESE5ikYiQkepRjfAb32DZppBp899Hr5mwCtSVYAmZdzKtS3REHYu
 ```
+
+Cross-check it yourself: open that
+[explorer link](https://explorer.testnet.solieum.com/tx/4jpMByrabHjeTb38LyLYfwFxiuA4RBCStsjWESE5ikYiQkepRjfAb32DZppBp899Hr5mwCtSVYAmZdzKtS3REHYu)
+— same signature, same block. The tool stays read-only; this is an existing
+on-chain testnet transaction, not one the tool sent.
 
 ## Tests
 
@@ -160,3 +172,7 @@ Solieum — Solana Layer2 Testnet Builder Bounty (DoraHacks). Testnet only;
 test coins have no value. RPC: `rpc.testnet.solieum.com`, explorer:
 `explorer.testnet.solieum.com`, settlement program
 `GvJQukBfRcBfssPRewj8VrfJCPMFEpTzZabgJ5taeiGm` on Solana devnet.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

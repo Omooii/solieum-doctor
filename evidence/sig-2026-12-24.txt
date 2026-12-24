@@ -1,3 +1,7 @@
+# Real testnet transaction evidence, 24 Dec 2026 (re-verified live, explorer HTTP 200)
+# Command: node solieum-doctor.mjs sig 4jpMByrabHjeTb38LyLYfwFxiuA4RBCStsjWESE5ikYiQkepRjfAb32DZppBp899Hr5mwCtSVYAmZdzKtS3REHYu
+# Explorer: https://explorer.testnet.solieum.com/tx/4jpMByrabHjeTb38LyLYfwFxiuA4RBCStsjWESE5ikYiQkepRjfAb32DZppBp899Hr5mwCtSVYAmZdzKtS3REHYu
+
 Signature 4jpMByrabHjeTb38LyLYfwFxiuA4RBCStsjWESE5ikYiQkepRjfAb32DZppBp899Hr5mwCtSVYAmZdzKtS3REHYu
   L2 block 1143 · confirmed head 1143 · finalized head 1129
   Stage: CONFIRMED — verdict CAUTION, safe to credit: NO

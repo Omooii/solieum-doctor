@@ -7,9 +7,13 @@
     "node": ">=18"
   },
   "keywords": [
-    "solieum",
     "solana",
     "layer2",
+    "solieum",
+    "developer-tools",
+    "cli",
+    "rpc",
+    "json-rpc",
     "rollup",
     "finality",
     "testnet"
@@ -22,5 +26,5 @@
     "diff": "node solieum-doctor.mjs diff"
   },
   "type": "module",
-  "version": "0.2.0"
+  "version": "0.2.1"
 }
