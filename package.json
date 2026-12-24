@@ -1,1 +1,26 @@
-{"bin":{"solieum-doctor":"./solieum-doctor.mjs"},"description":"Health + finality diagnosis CLI for Solieum testnet delta — processed is not final, and this tool proves which one you hold.","engines":{"node":">=18"},"keywords":["solieum","solana","layer2","rollup","finality","testnet"],"license":"MIT","name":"solieum-doctor","scripts":{"check":"node solieum-doctor.mjs check","test":"node --test tests/lib.test.mjs"},"type":"module","version":"0.1.0"}
+{
+  "bin": {
+    "solieum-doctor": "./solieum-doctor.mjs"
+  },
+  "description": "Health, finality and Solana-compatibility diagnosis CLI for Solieum testnet delta \u2014 processed is not final, and Solana-shaped is not Solana-identical.",
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "solieum",
+    "solana",
+    "layer2",
+    "rollup",
+    "finality",
+    "testnet"
+  ],
+  "license": "MIT",
+  "name": "solieum-doctor",
+  "scripts": {
+    "check": "node solieum-doctor.mjs check",
+    "test": "node --test tests/lib.test.mjs",
+    "diff": "node solieum-doctor.mjs diff"
+  },
+  "type": "module",
+  "version": "0.2.0"
+}

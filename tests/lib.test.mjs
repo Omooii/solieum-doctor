@@ -72,3 +72,97 @@ test("empty faucet budget warns, wrong chain fails", () => {
   assert.equal(checks.find((c) => c.id === "faucet").status, "warn");
   assert.equal(checks.find((c) => c.id === "chain").status, "fail");
 });
+
+// --- diff vs Solana devnet -------------------------------------------------
+import {
+  buildFailingTransfer, b58encode, diffProbes, compareProbe, diffSummary, renderReproReport,
+} from "../lib.mjs";
+
+const spec = (id) => diffProbes().find((s) => s.id === id);
+const ok = (result, ms = 100) => ({ result, httpStatus: 200, ms });
+const rpcErr = (code, message) => ({ rpcError: { code, message }, httpStatus: 403, ms: 100 });
+
+test("failing transfer is a well-formed unsigned legacy tx", () => {
+  const t = buildFailingTransfer();
+  const raw = Buffer.from(t.base64, "base64");
+  assert.equal(raw[0], 1); // one signature slot
+  assert.ok(raw.subarray(1, 65).every((b) => b === 0)); // zero signature, no key
+  assert.deepEqual([...raw.subarray(65, 68)], [1, 0, 1]); // header
+  assert.equal(t.lamports, 10_000_000_000);
+  assert.ok(isAddress(t.from) && isAddress(t.to));
+  assert.equal(b58encode(new Uint8Array(32)), "11111111111111111111111111111111");
+});
+
+test("diff: identical health passes, version drift is a DIFF", () => {
+  assert.equal(compareProbe(spec("health"), ok("ok"), ok("ok")).status, "pass");
+  const v = compareProbe(spec("version"),
+    ok({ "solana-core": "1.18.26", "solieum-node": "0.1.0" }),
+    ok({ "solana-core": "4.5.0", "feature-set": 1114245175 }));
+  assert.equal(v.status, "diff");
+  assert.match(v.detail, /1\.18\.26/);
+});
+
+test("diff: method not forwarded is DIFF, unreachable endpoint is FAIL", () => {
+  const m = compareProbe(spec("epoch"),
+    rpcErr(-32601, "method not available through this endpoint: getEpochInfo"),
+    ok({ epoch: 1242 }));
+  assert.equal(m.status, "diff");
+  const f = compareProbe(spec("health"),
+    { transportError: "fetch failed", ms: 5 }, ok("ok"));
+  assert.equal(f.status, "fail");
+});
+
+test("diff: rent and native-program account differences are caught", () => {
+  assert.equal(compareProbe(spec("rent"), ok(890880), ok(329600)).status, "diff");
+  assert.equal(compareProbe(spec("rent"), ok(890880), ok(890880)).status, "pass");
+  const a = compareProbe(spec("account-info"),
+    ok({ context: { slot: 1 }, value: null }),
+    ok({ context: { slot: 2 }, value: { executable: true, lamports: 1 } }));
+  assert.equal(a.status, "diff");
+});
+
+test("diff: simulation failure semantics compared, not just success/failure", () => {
+  const sol = ok({ value: { err: "InsufficientFundsForFee", logs: [] } });
+  const dev = ok({ value: { err: { InstructionError: [0, { Custom: 1 }] }, logs: ["Program 111 invoke [1]"] } });
+  const r = compareProbe(spec("simulate-fail"), sol, dev);
+  assert.equal(r.status, "diff");
+  assert.match(r.detail, /InsufficientFundsForFee/);
+  const same = compareProbe(spec("simulate-fail"), dev, structuredClone(dev));
+  assert.equal(same.status, "pass");
+  const scary = compareProbe(spec("simulate-fail"),
+    ok({ value: { err: null, logs: [] } }), dev);
+  assert.equal(scary.status, "diff");
+  assert.match(scary.detail, /SUCCEEDED in Solieum simulation/);
+});
+
+test("diff: slot that does not advance while devnet does is a DIFF", () => {
+  const still = compareProbe(spec("slot"), ok(1143), ok(536645211),
+    { slotSecond: { solieum: 1143, devnet: 536645240, windowSecs: 12 } });
+  assert.equal(still.status, "diff");
+  const moving = compareProbe(spec("slot"), ok(1143), ok(536645211),
+    { slotSecond: { solieum: 1200, devnet: 536645240, windowSecs: 12 } });
+  assert.equal(moving.status, "pass");
+});
+
+test("repro report carries request, both answers and curl for findings", () => {
+  const rows = [
+    compareProbe(spec("health"), ok("ok"), ok("ok")),
+    compareProbe(spec("rent"), ok(890880), ok(329600)),
+  ];
+  const summary = diffSummary(rows);
+  assert.deepEqual(
+    { pass: summary.pass, diff: summary.diff, fail: summary.fail, verdict: summary.verdict },
+    { pass: 1, diff: 1, fail: 0, verdict: "DIFF" });
+  const md = renderReproReport({
+    generatedAt: "2026-12-24T16:30:00.000Z",
+    solieumRpc: "https://rpc.testnet.solieum.com/solana",
+    devnetRpc: "https://api.devnet.solana.com",
+    rows, summary,
+  });
+  assert.match(md, /DIFF — getMinimumBalanceForRentExemption/);
+  assert.match(md, /890880/);
+  assert.match(md, /329600/);
+  assert.match(md, /curl -s https:\/\/rpc\.testnet\.solieum\.com\/solana/);
+  assert.match(md, /curl -s https:\/\/api\.devnet\.solana\.com/);
+  assert.match(md, /PASS getHealth/);
+});

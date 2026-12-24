@@ -2,7 +2,11 @@
 // solieum-doctor — health + finality diagnosis for Solieum testnet delta.
 // Zero dependencies, Node >= 18 (global fetch). Read-only: never signs,
 // never sends a transaction, never touches a key.
-import { DEFAULTS, diagnose, finalityStage, stageVerdict, formatUnits, isAddress, isSignature } from "./lib.mjs";
+import { writeFileSync } from "node:fs";
+import {
+  DEFAULTS, diagnose, finalityStage, stageVerdict, formatUnits, isAddress, isSignature,
+  diffProbes, compareProbe, diffSummary, renderReproReport,
+} from "./lib.mjs";
 
 const args = process.argv.slice(2);
 const jsonOut = args.includes("--json");
@@ -12,8 +16,11 @@ const opt = (name, dflt) => {
 };
 const walletRpc = opt("--rpc", DEFAULTS.walletRpc);
 const nodeRpc = opt("--node-rpc", walletRpc === DEFAULTS.walletRpc ? DEFAULTS.nodeRpc : walletRpc.replace(/\/solana\/?$/, "/"));
+const devnetRpc = opt("--devnet-rpc", DEFAULTS.devnetRpc);
+const reportPath = args.includes("--no-report") ? null : opt("--report", "solieum-report.md");
 const timeoutMs = Number(opt("--timeout", "30000"));
-const positional = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--rpc" && args[i - 1] !== "--node-rpc" && args[i - 1] !== "--timeout");
+const valueOpts = new Set(["--rpc", "--node-rpc", "--devnet-rpc", "--report", "--timeout"]);
+const positional = args.filter((a, i) => !a.startsWith("--") && !valueOpts.has(args[i - 1]));
 const command = positional[0] ?? "check";
 
 async function rpc(url, method, params = []) {
@@ -108,26 +115,126 @@ async function cmdBalance(addr) {
   else console.log(`${addr}\n  ${formatUnits(lamports)} SOL (${lamports} lamports, processed commitment — sequencer's word)`);
 }
 
+/** Raw answer for the diff: a JSON-RPC error is data, not an exception. */
+async function rpcRaw(url, method, params = []) {
+  const t0 = Date.now();
+  try {
+    const r = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const j = await r.json().catch(() => null);
+    const ms = Date.now() - t0;
+    if (!j) return { transportError: `HTTP ${r.status}, non-JSON answer`, httpStatus: r.status, ms };
+    if (j.error) return { rpcError: j.error, httpStatus: r.status, ms };
+    return { result: j.result, httpStatus: r.status, ms };
+  } catch (e) {
+    return { transportError: String(e.message || e), ms: Date.now() - t0 };
+  }
+}
+
+/** One retry on transport failure only — a JSON-RPC error is a real answer. */
+async function rpcRawRetry(url, method, params) {
+  let last = await rpcRaw(url, method, params);
+  for (let attempt = 1; attempt <= 2 && last.transportError; attempt++) {
+    await new Promise((r) => setTimeout(r, attempt * 1500));
+    const again = await rpcRaw(url, method, params);
+    if (!again.transportError) return again;
+    last = { ...again, transportError: `${again.transportError} (after ${attempt} retr${attempt > 1 ? "ies" : "y"})` };
+  }
+  return last;
+}
+
+async function cmdDiff() {
+  const specs = diffProbes();
+  const startedAt = Date.now();
+  // Bounded concurrency: firing every probe at once drops connections on
+  // the public endpoint, which would manufacture FAILs that are ours,
+  // not the chain's. Two rows in flight is plenty.
+  const answers = new Array(specs.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: 2 }, async () => {
+    while (next < specs.length) {
+      const i = next++;
+      const spec = specs[i];
+      const [sol, dev] = await Promise.all([
+        rpcRawRetry(walletRpc, spec.method, spec.params),
+        rpcRawRetry(devnetRpc, spec.method, spec.params),
+      ]);
+      answers[i] = { spec, sol, dev };
+    }
+  }));
+  // Second slot sample: did either chain advance while the probes ran?
+  const [solSlot2, devSlot2] = await Promise.all([
+    rpcRawRetry(walletRpc, "getSlot", [{ commitment: "processed" }]),
+    rpcRawRetry(devnetRpc, "getSlot", [{ commitment: "processed" }]),
+  ]);
+  const slotSecond = {
+    solieum: solSlot2.result, devnet: devSlot2.result,
+    windowSecs: Math.max(1, Math.round((Date.now() - startedAt) / 1000)),
+  };
+  const rows = answers.map(({ spec, sol, dev }) => compareProbe(spec, sol, dev, { slotSecond }));
+  const summary = diffSummary(rows);
+  const generatedAt = new Date().toISOString();
+
+  let reportWritten = null;
+  if (reportPath) {
+    writeFileSync(reportPath, renderReproReport({
+      generatedAt, solieumRpc: walletRpc, devnetRpc, rows, summary,
+    }));
+    reportWritten = reportPath;
+  }
+
+  if (jsonOut) {
+    console.log(JSON.stringify({
+      tool: "solieum-doctor", mode: "diff", generatedAt,
+      solieumRpc: walletRpc, devnetRpc, summary, report: reportWritten, rows,
+    }, null, 2));
+  } else {
+    console.log("solieum-doctor diff — Solieum testnet delta (chain 6666) vs Solana devnet\n");
+    for (const r of rows) {
+      const icon = r.status === "pass" ? "PASS" : r.status === "diff" ? "DIFF" : "FAIL";
+      console.log(`${icon}  ${r.label}  (${r.solieum.ms} ms vs ${r.devnet.ms} ms)`);
+      console.log(`      ${r.detail}`);
+    }
+    console.log(`\nVerdict: ${summary.verdict}  (${summary.pass} pass, ${summary.diff} diff, ${summary.fail} fail)`);
+    console.log("Latency is measured from this machine (network path included), not a chain-speed claim.");
+    if (reportWritten) console.log(`Repro report: ${reportWritten}`);
+  }
+  process.exitCode = summary.fail > 0 ? 1 : 0;
+}
+
 const HELP = `solieum-doctor — health + finality diagnosis for Solieum testnet delta (chain 6666)
 
 Usage:
   solieum-doctor [check] [--json]        Full diagnosis: RPC, chain, settlement,
                                          finality heads, alarms, payer, faucet, explorer
+  solieum-doctor diff [--json]           Same live requests to Solieum and Solana
+                                         devnet: PASS / DIFF / FAIL per probe, plus
+                                         an auto-written repro report
   solieum-doctor sig <signature>         How final is this transaction really?
                                          processed / confirmed / finalized + safe-to-credit
   solieum-doctor balance <address>       Balance (processed commitment)
   solieum-doctor help
 
 Options:
-  --json            Machine-readable output
-  --rpc <url>       Wallet RPC (default ${DEFAULTS.walletRpc})
-  --node-rpc <url>  Node RPC (default ${DEFAULTS.nodeRpc})
-  --timeout <ms>    Per-request timeout (default 30000)
+  --json             Machine-readable output
+  --rpc <url>        Solieum wallet RPC (default ${DEFAULTS.walletRpc})
+  --node-rpc <url>   Solieum node RPC (default ${DEFAULTS.nodeRpc})
+  --devnet-rpc <url> Solana devnet RPC for diff (default ${DEFAULTS.devnetRpc})
+  --report <path>    Repro report path for diff (default solieum-report.md)
+  --no-report        diff: do not write the repro report
+  --timeout <ms>     Per-request timeout (default 30000)
 
-Read-only. Never signs, never sends, never asks for a key.
-Exit codes: 0 ok, 1 a check failed, 2 usage / not found.`;
+Read-only. Never signs, never sends, never asks for a key. The diff's
+failing transfer is simulated only (unsigned, sigVerify:false).
+Exit codes: 0 ok (DIFF is a finding, not a failure), 1 a check/probe
+failed, 2 usage / not found.`;
 
 if (command === "check") await cmdCheck();
+else if (command === "diff") await cmdDiff();
 else if (command === "sig") await cmdSig(positional[1]);
 else if (command === "balance") await cmdBalance(positional[1]);
 else if (command === "help" || command === "--help" || command === "-h") console.log(HELP);
